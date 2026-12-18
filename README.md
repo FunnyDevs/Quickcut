@@ -40,7 +40,7 @@ All user-facing text lives in `strings.xml` files (`values/` for English, `value
 
 ## Release build
 
-`release.sh` creates a signed APK in `dist/`. The signing key is read from `keystore/` and its password from the `QUICKCUT_STORE_PASSWORD` environment variable (the script asks for it). Neither is part of the repository.
+`release.sh` creates a signed APK in `dist/`. Copy `.env.example` to `.env` (git-ignored) and set the keystore file and key alias there. The key password is asked for by the script unless you put `QUICKCUT_STORE_PASSWORD` in `.env` or the environment. Neither the keystore nor `.env` is part of the repository.
 
 ## Permissions
 

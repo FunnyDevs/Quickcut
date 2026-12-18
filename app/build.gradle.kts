@@ -13,21 +13,28 @@ android {
         applicationId = "com.quickcut.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 6
-        versionName = "0.0.6"
+        versionCode = 7
+        versionName = "0.1.0"
     }
-    // The release key: its password comes from the environment (see release.sh), never from a file of the project.
-    val storePassword = System.getenv("QUICKCUT_STORE_PASSWORD")
-    if (storePassword != null) {
+    // The release key: its settings come from the environment or from .env (git-ignored, see .env.example).
+    val dotEnv = rootProject.file(".env").takeIf { it.exists() }?.readLines().orEmpty()
+        .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && "=" in it }
+        .associate { it.substringBefore("=").trim() to it.substringAfter("=").trim() }
+    fun setting(name: String) = (System.getenv(name) ?: dotEnv[name])?.takeIf { it.isNotEmpty() }
+    val storePassword = setting("QUICKCUT_STORE_PASSWORD")
+    val keyAliasName = setting("QUICKCUT_KEY_ALIAS")
+    if (storePassword != null && keyAliasName != null) {
         signingConfigs {
             create("release") {
-                storeFile = rootProject.file("keystore/quickcut.jks")
+                storeFile = rootProject.file(setting("QUICKCUT_KEYSTORE_FILE") ?: "keystore/quickcut.jks")
                 this.storePassword = storePassword
-                keyAlias = "scorciatoie"
+                keyAlias = keyAliasName
                 keyPassword = storePassword
             }
         }
         buildTypes { getByName("release") { signingConfig = signingConfigs.getByName("release") } }
+    } else if (gradle.startParameter.taskNames.any { it.contains("Release", ignoreCase = true) }) {
+        throw GradleException("Release signing is not set up: fill QUICKCUT_KEY_ALIAS and QUICKCUT_STORE_PASSWORD in .env (see .env.example).")
     }
     buildFeatures { compose = true }
     compileOptions {
