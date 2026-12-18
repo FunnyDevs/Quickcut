@@ -40,7 +40,23 @@ All user-facing text lives in `strings.xml` files (`values/` for English, `value
 
 ## Release build
 
-`release.sh` creates a signed APK in `dist/`. Copy `.env.example` to `.env` (git-ignored) and set the keystore file and key alias there. The key password is asked for by the script unless you put `QUICKCUT_STORE_PASSWORD` in `.env` or the environment. Neither the keystore nor `.env` is part of the repository.
+Copy `.env.example` to `.env` (git-ignored) and fill in the keystore file, the key alias and the key password. Then:
+
+```bash
+./gradlew :app:assembleRelease
+```
+
+The signed APK is written to `app/build/outputs/apk/release/`. The same settings can come from environment variables, which take precedence over `.env`. Neither the keystore nor `.env` is part of the repository.
+
+To create a keystore the first time:
+
+```bash
+keytool -genkeypair -keystore keystore/quickcut.jks -alias <alias> -keyalg RSA -keysize 4096 -validity 10000
+```
+
+## Download
+
+Signed APKs are published on the [Releases](https://github.com/FunnyDevs/Quickcut/releases) page.
 
 ## Permissions
 
