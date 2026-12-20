@@ -1,5 +1,7 @@
 package com.quickcut.data
 
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withTimeoutOrNull
 import android.accessibilityservice.AccessibilityService
 import android.accessibilityservice.AccessibilityServiceInfo
 import android.accessibilityservice.GestureDescription
@@ -241,6 +243,19 @@ class ScreenService : AccessibilityService() {
 
     private fun keyboardShowing() = windows.any { it.type == AccessibilityWindowInfo.TYPE_INPUT_METHOD }
 
+    /**
+     * Hides the on-screen keyboard if it is up, so that it does not cover the next thing to touch. Back is only sent
+     * when a keyboard window is really there: with none, it would leave the screen instead.
+     */
+    suspend fun closeKeyboard() {
+        if (!keyboardShowing()) return
+        performGlobalAction(GLOBAL_ACTION_BACK)
+        withTimeoutOrNull(1_500) {
+            while (keyboardShowing()) delay(100)
+        }
+        delay(300) // let the screen settle into the room the keyboard left
+    }
+
     private fun recordTap(label: String) {
         lastRecorded = SystemClock.elapsedRealtime()
         recorder.steps?.tap(label, lastRecorded)
@@ -316,15 +331,20 @@ class ScreenService : AccessibilityService() {
 
     /** First element whose text or description is [wanted]; an exact match beats a partial one. Never a password field. */
     fun find(wanted: String): AccessibilityNodeInfo? {
-        val root = currentRoot()
+        // Never this app's own screen: a shortcut started from the editor would otherwise "find" the very words of
+        // its action shown there, and a wait would end at once.
+        val root = currentRoot()?.takeIf { it.packageName != packageName }
+        // Every kind of window but the keyboard: system dialogs (a Wi-Fi or Bluetooth request, a permission) are
+        // not application windows.
+        val others = windows.filter { it.type != AccessibilityWindowInfo.TYPE_INPUT_METHOD && it.type != AccessibilityWindowInfo.TYPE_ACCESSIBILITY_OVERLAY }
+            .sortedByDescending { it.layer }
+            .mapNotNull { it.root }.filter { it.packageName != packageName }
         var candidates = root?.findAccessibilityNodeInfosByText(wanted).orEmpty().filterNot { it.isPassword }
         if (candidates.isEmpty()) {
             // Pop-ups and lists can live in a window of their own, other than the one that has the focus.
-            candidates = windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.sortedByDescending { it.layer }
-                .mapNotNull { it.root }.filter { it.packageName != packageName }
-                .flatMap { it.findAccessibilityNodeInfosByText(wanted).orEmpty() }.filterNot { it.isPassword }
+            candidates = others.flatMap { it.findAccessibilityNodeInfosByText(wanted).orEmpty() }.filterNot { it.isPassword }
         }
-        if (candidates.isEmpty() && root != null) {
+        if (candidates.isEmpty()) {
             // The system's own search misses some elements that are on screen: walk the tree and compare by hand.
             val wantedLower = wanted.lowercase()
             val found = mutableListOf<AccessibilityNodeInfo>()
@@ -333,11 +353,13 @@ class ScreenService : AccessibilityService() {
                 if (!node.isPassword && listOfNotNull(node.text, node.contentDescription).any { it.toString().lowercase().contains(wantedLower) }) found += node
                 for (index in 0 until node.childCount) walk(node.getChild(index))
             }
-            walk(root)
+            (listOfNotNull(root) + others).forEach { walk(it) }
             candidates = found
         }
-        if (root == null) {
-            Log.d("Quickcut", "No readable window: windows ${windows.size}, types ${windows.map { it.type }}")
+        if (candidates.isEmpty()) {
+            if (root == null && others.isEmpty()) {
+                Log.d("Quickcut", "No readable window: windows ${windows.size}, types ${windows.map { it.type }}")
+            }
             return null
         }
         fun label(node: AccessibilityNodeInfo) = listOfNotNull(node.text, node.contentDescription).map { it.toString() }
@@ -425,7 +447,9 @@ class ScreenService : AccessibilityService() {
         var found: AccessibilityNodeInfo? = null
         fun walk(node: AccessibilityNodeInfo?) {
             node ?: return
-            if (found == null && (node.contentDescription ?: node.text)?.toString()?.trim()?.lowercase() in names) found = node
+            val id = node.viewIdResourceName?.lowercase().orEmpty()
+            if (found == null && ((node.contentDescription ?: node.text)?.toString()?.trim()?.lowercase() in names ||
+                    id.endsWith("key_enter") || id.endsWith("/enter") || id.endsWith("enter_key"))) found = node
             for (index in 0 until node.childCount) walk(node.getChild(index))
         }
         windows.forEach { walk(it.root) }

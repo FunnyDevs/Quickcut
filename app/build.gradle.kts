@@ -16,6 +16,8 @@ android {
         versionCode = 7
         versionName = "0.1.0"
     }
+    // A debug build is a separate app (com.quickcut.app.debug), so installing it never replaces a release one.
+    buildTypes { getByName("debug") { applicationIdSuffix = ".debug" } }
     // The release key: its settings come from the environment or from .env (git-ignored, see .env.example).
     val dotEnv = rootProject.file(".env").takeIf { it.exists() }?.readLines().orEmpty()
         .map { it.trim() }.filter { it.isNotEmpty() && !it.startsWith("#") && "=" in it }

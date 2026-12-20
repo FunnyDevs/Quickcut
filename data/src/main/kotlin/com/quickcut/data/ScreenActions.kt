@@ -109,6 +109,7 @@ class ScreenActions(private val context: Context) {
     suspend fun tap(text: String) = running {
         require(text.isNotBlank()) { str(R.string.err_write_tap_text) }
         val service = service()
+        service.closeKeyboard() // after typing, the keyboard may sit over the button or push it around
         // "@x,y" is a position, recorded where the touched thing had no name.
         val position = text.trim().takeIf { it.startsWith("@") }?.drop(1)?.split(",")?.mapNotNull { it.trim().toIntOrNull() }
         if (position != null && position.size == 2) {
@@ -142,11 +143,40 @@ class ScreenActions(private val context: Context) {
             delay(800)
         }
         val screen = context.resources.displayMetrics
-        service.swipe(screen.widthPixels / 2, screen.heightPixels * 85 / 100, screen.widthPixels / 2, screen.heightPixels * 30 / 100)
+        // Not through the middle: many lock screens put the fingerprint sensor there and take a touch on it for a
+        // finger, so a swipe across it does not open the PIN pad. The side first, then the other side, then the middle.
+        var attempt = 0
+        suspend fun swipeUp() {
+            val column = intArrayOf(20, 80, 50)[attempt++ % 3]
+            service.swipe(screen.widthPixels * column / 100, screen.heightPixels * 75 / 100, screen.widthPixels * column / 100, screen.heightPixels * 25 / 100)
+        }
+        swipeUp()
+        // Phones that open with a fingerprint show the PIN pad or the pattern only after a swipe up of their own:
+        // if it is not there yet, swipe again (a few times at most) before looking for it for good.
+        suspend fun swipeUntilShown(shown: () -> Boolean) {
+            repeat(3) {
+                val seen = withTimeoutOrNull(1_500) {
+                    while (!shown()) delay(150)
+                    true
+                }
+                if (seen == true) {
+                    delay(800) // the pad slides up: wait until it stops, or the keys are touched where they were
+                    return
+                }
+                if (!keyguard.isKeyguardLocked) return
+                swipeUp()
+            }
+        }
         when (mode) {
             Option.LOCK_SWIPE -> delay(500)
-            Option.LOCK_PATTERN -> drawPattern(service, secret.trim())
-            else -> typePin(service, secret.trim())
+            Option.LOCK_PATTERN -> {
+                swipeUntilShown { service.patternArea() != null }
+                drawPattern(service, secret.trim())
+            }
+            else -> {
+                swipeUntilShown { service.pinPad() != null }
+                typePin(service, secret.trim())
+            }
         }
         val opened = withTimeoutOrNull(4_000) {
             while (keyguard.isKeyguardLocked) delay(200)
@@ -157,6 +187,9 @@ class ScreenActions(private val context: Context) {
             else str(if (mode == Option.LOCK_PATTERN) R.string.err_still_locked_pattern else R.string.err_still_locked_pin)
         }
         delay(800)
+        // Open: go to the home screen, so what follows does not start on whatever the lock screen showed.
+        service.performGlobalAction(AccessibilityService.GLOBAL_ACTION_HOME)
+        delay(500)
     }
 
     suspend fun lockScreen() = running {
@@ -170,13 +203,28 @@ class ScreenActions(private val context: Context) {
         for (digit in digits) {
             check(!ScreenStop.requested) { str(R.string.err_stopped) }
             val key = pad.getValue(digit)
+            key.refresh()
             val bounds = android.graphics.Rect().also { key.getBoundsInScreen(it) }
             if (bounds.isEmpty || !service.tapAt(bounds.centerX(), bounds.centerY())) service.click(key)
             delay(150)
         }
-        service.pinEnter()?.let { enter ->
+        delay(400)
+        val keyguard = context.getSystemService(android.app.KeyguardManager::class.java)
+        if (!keyguard.isKeyguardLocked) return // this phone opened by itself after the last digit
+        // Others want the confirm key: found by its name, else where it sits, right of the 0.
+        val enter = service.pinEnter()
+        if (enter != null) {
+            enter.refresh()
             val bounds = android.graphics.Rect().also { enter.getBoundsInScreen(it) }
             if (bounds.isEmpty || !service.tapAt(bounds.centerX(), bounds.centerY())) service.click(enter)
+        } else {
+            val spare = service.pinPad()
+            if (spare != null) {
+                fun center(key: Char) = android.graphics.Rect().also { spare.getValue(key).getBoundsInScreen(it) }
+                val zero = center('0')
+                val step = center('9').centerX() - center('8').centerX()
+                service.tapAt(zero.centerX() + step, zero.centerY())
+            }
         }
     }
 
