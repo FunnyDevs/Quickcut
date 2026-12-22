@@ -115,4 +115,10 @@
         <item quantity="one">%1$d tap without a name was not recorded.</item>
         <item quantity="other">%1$d taps without a name were not recorded.</item>
     </plurals>
+    <string name="msg_bad_time_range">The time range is not valid</string>
+    <string name="err_bad_battery">Write the battery level as a number</string>
+    <string name="err_condition_empty">The condition is missing what to look for</string>
+    <string name="err_wifi_name_hidden">Android does not tell the Wi-Fi name: allow location and keep it on</string>
+    <string name="err_bluetooth_permission">Allow Bluetooth access to check the devices</string>
+    <string name="err_bluetooth_unreadable">This phone does not tell which Bluetooth devices are connected</string>
 </resources>

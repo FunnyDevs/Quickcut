@@ -329,6 +329,8 @@ class ScreenService : AccessibilityService() {
     private fun currentRoot(): AccessibilityNodeInfo? = rootInActiveWindow
         ?: windows.filter { it.type == AccessibilityWindowInfo.TYPE_APPLICATION }.maxByOrNull { it.layer }?.root
 
+    fun frontPackage(): String? = currentRoot()?.packageName?.toString()
+
     /** First element whose text or description is [wanted]; an exact match beats a partial one. Never a password field. */
     fun find(wanted: String): AccessibilityNodeInfo? {
         // Never this app's own screen: a shortcut started from the editor would otherwise "find" the very words of

@@ -7,6 +7,8 @@ import androidx.datastore.preferences.preferencesDataStore
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.ActionType
 import com.quickcut.domain.model.Automation
+import com.quickcut.domain.model.Condition
+import com.quickcut.domain.model.ConditionKind
 import com.quickcut.domain.model.Glyph
 import com.quickcut.domain.model.Option
 import com.quickcut.domain.model.options
@@ -37,6 +39,17 @@ private data class ActionDto(
     val param: String,
     val option: String? = null,
     val source: String? = null,
+    val conditions: List<ConditionDto> = emptyList(),
+    val matchAny: Boolean = false,
+)
+
+@Serializable
+private data class ConditionDto(
+    val kind: String,
+    val value: String = "",
+    val op: String? = null,
+    val negated: Boolean = false,
+    val source: String? = null,
 )
 
 @Serializable
@@ -54,13 +67,17 @@ private fun ShortcutDto.toDomain() = Shortcut(
         val type = ActionType.valueOf(dto.type)
         val option = dto.option?.let(Option::valueOf) ?: type.options.firstOrNull()
         // The unlock code is kept encrypted on disk and only opened here, in memory.
-        Action(dto.id, type, if (type == ActionType.UNLOCK) SecretBox.open(dto.param) else dto.param, option, dto.source)
+        Action(dto.id, type, if (type == ActionType.UNLOCK) SecretBox.open(dto.param) else dto.param, option, dto.source,
+            dto.conditions.map { Condition(ConditionKind.valueOf(it.kind), it.value, it.op?.let(Option::valueOf), it.negated, it.source) },
+            dto.matchAny,
+        )
     },
 )
 
 private fun Shortcut.toDto() = ShortcutDto(
     id, name, glyph.name, tint.name,
-    actions.map { ActionDto(it.id, it.type.name, if (it.type == ActionType.UNLOCK) SecretBox.seal(it.param) else it.param, it.option?.name, it.source) },
+    actions.map { ActionDto(it.id, it.type.name, if (it.type == ActionType.UNLOCK) SecretBox.seal(it.param) else it.param, it.option?.name, it.source,
+        it.conditions.map { c -> ConditionDto(c.kind.name, c.value, c.op?.name, c.negated, c.source) }, it.matchAny) },
 )
 
 @Singleton

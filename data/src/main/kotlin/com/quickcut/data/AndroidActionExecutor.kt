@@ -24,6 +24,7 @@ import android.os.CancellationSignal
 import android.provider.Settings
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.ActionType
+import com.quickcut.domain.model.Condition
 import com.quickcut.domain.repository.ActionExecutor
 import dagger.hilt.android.qualifiers.ApplicationContext
 import kotlinx.coroutines.Dispatchers
@@ -44,6 +45,9 @@ class AndroidActionExecutor @Inject constructor(
 ) : ActionExecutor {
 
     private val screen = ScreenActions(context)
+    private val phone = PhoneState(context, screen) { packageOf(it) }
+
+    override suspend fun holds(condition: Condition): Boolean = phone.holds(condition)
 
     override suspend fun execute(action: Action, input: String): String {
         val param = action.param // references are already resolved by RunShortcut

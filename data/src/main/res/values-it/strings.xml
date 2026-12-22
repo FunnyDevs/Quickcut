@@ -115,4 +115,10 @@
         <item quantity="one">%1$d tocco senza un nome non è stato registrato.</item>
         <item quantity="other">%1$d tocchi senza un nome non sono stati registrati.</item>
     </plurals>
+    <string name="msg_bad_time_range">La fascia oraria non è valida</string>
+    <string name="err_bad_battery">Scrivi il livello della batteria come numero</string>
+    <string name="err_condition_empty">Nella condizione manca cosa cercare</string>
+    <string name="err_wifi_name_hidden">Android non dice il nome del Wi-Fi: consenti la posizione e tienila accesa</string>
+    <string name="err_bluetooth_permission">Consenti l’accesso al Bluetooth per controllare i dispositivi</string>
+    <string name="err_bluetooth_unreadable">Questo telefono non dice quali dispositivi Bluetooth sono collegati</string>
 </resources>

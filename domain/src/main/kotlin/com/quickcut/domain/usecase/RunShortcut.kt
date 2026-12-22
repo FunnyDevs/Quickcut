@@ -1,6 +1,13 @@
 package com.quickcut.domain.usecase
 
 import com.quickcut.domain.model.ActionType
+import com.quickcut.domain.model.Condition
+import com.quickcut.domain.model.ConditionKind
+import com.quickcut.domain.model.checks
+import com.quickcut.domain.model.inTimeRange
+import com.quickcut.domain.model.onDay
+import java.time.LocalDateTime
+import java.time.LocalTime
 import com.quickcut.domain.model.Option
 import com.quickcut.domain.model.Shortcut
 import com.quickcut.domain.model.blockEnd
@@ -47,8 +54,28 @@ class RunShortcut @Inject constructor(
                     .replace(reference) { results[it.groupValues[1]].orEmpty() }
                     .replace("{input}", given)
                 when (action.type) {
-                    ActionType.IF -> if (!matches(action.option, given, param)) {
-                        index = actions.blockEnd(index, orElse = true)
+                    ActionType.IF -> {
+                        suspend fun isTrue(condition: Condition): Boolean {
+                            val tested = condition.source?.let { results[it] } ?: value
+                            val expected = condition.value
+                                .replace(reference) { results[it.groupValues[1]].orEmpty() }
+                                .replace("{input}", tested)
+                            val result = when (condition.kind) {
+                                ConditionKind.RESULT -> matches(condition.op, tested, expected)
+                                ConditionKind.TIME_RANGE -> inTimeRange(expected, LocalTime.now())
+                                    ?: fail(Message.Key.BAD_TIME_RANGE)
+                                ConditionKind.WEEKDAY -> onDay(expected, LocalDateTime.now())
+                                else -> executor.holds(condition.copy(value = expected))
+                            }
+                            return result != condition.negated
+                        }
+                        // Stops at the first condition that decides, so the others are not read for nothing.
+                        var holds = !action.matchAny
+                        for (condition in action.checks) {
+                            holds = isTrue(condition)
+                            if (holds == action.matchAny) break
+                        }
+                        if (!holds) index = actions.blockEnd(index, orElse = true)
                     }
                     // Reached only after running the "then" branch: skip the other one.
                     ActionType.ELSE -> index = actions.blockEnd(index)

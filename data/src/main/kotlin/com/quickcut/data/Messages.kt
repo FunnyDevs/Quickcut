@@ -10,6 +10,7 @@ fun Message.text(context: Context): String {
         Message.Key.TOO_MANY_STEPS -> R.string.msg_too_many_steps
         Message.Key.BAD_REPEAT_COUNT -> R.string.msg_bad_repeat_count
         Message.Key.CANCELLED -> R.string.msg_cancelled
+        Message.Key.BAD_TIME_RANGE -> R.string.msg_bad_time_range
         Message.Key.NOT_A_NUMBER -> R.string.msg_not_a_number
         Message.Key.UNKNOWN_ERROR -> R.string.msg_unknown_error
         Message.Key.NEED_ADDRESS -> R.string.msg_need_address

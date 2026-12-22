@@ -43,6 +43,13 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.hilt.navigation.compose.hiltViewModel
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Size
+import com.quickcut.domain.model.ConditionKind
+import com.quickcut.domain.model.InstalledApp
+import com.quickcut.domain.model.blockEnd
+import com.quickcut.domain.model.checks
 import com.quickcut.app.ui.theme.*
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.Glyph
@@ -56,7 +63,9 @@ import com.quickcut.domain.model.Shortcut
 import com.quickcut.domain.usecase.RunState
 
 private fun permissionsFor(shortcut: Shortcut): Array<String> = buildList {
-    if (shortcut.actions.any { it.type == ActionType.LOCATION }) {
+    val conditions = shortcut.actions.filter { it.type == ActionType.IF }.flatMap { it.checks }
+    if (Build.VERSION.SDK_INT >= 31 && conditions.any { it.kind == ConditionKind.BLUETOOTH }) add(Manifest.permission.BLUETOOTH_CONNECT)
+    if (shortcut.actions.any { it.type == ActionType.LOCATION } || conditions.any { it.kind == ConditionKind.WIFI && it.value.isNotBlank() }) {
         add(Manifest.permission.ACCESS_COARSE_LOCATION)
         add(Manifest.permission.ACCESS_FINE_LOCATION)
     }
@@ -78,6 +87,8 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
     var renaming by rememberSaveable { mutableStateOf(false) }
     var confirmDelete by rememberSaveable { mutableStateOf(false) }
     var editingId by rememberSaveable { mutableStateOf<String?>(null) }
+    // Where the next action goes: before this marker of a block, or at the end.
+    var insertBefore by rememberSaveable { mutableStateOf<String?>(null) }
     val current = shortcut ?: return
 
     // A denied permission surfaces as an error from the action that needs it.
@@ -153,6 +164,14 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
 
         val depths = actions.depths()
         val names = actions.resultNames()
+        // The blocks each row is inside of, to draw a line down their side.
+        val open = actions.runningFold(emptyList<ActionType>()) { inside, action ->
+            when (action.type) {
+                ActionType.IF, ActionType.REPEAT -> inside + action.type
+                ActionType.END_IF, ActionType.END_REPEAT -> inside.dropLast(1)
+                else -> inside
+            }
+        }
 
         LazyColumn(
             Modifier.weight(1f),
@@ -166,49 +185,73 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
                 val previous = actions.take(index).lastOrNull { it.type.output != null }?.id
                 val inputName = names[action.source.takeIf { it in names } ?: previous]
                 val dragged = action.id == draggedId
+                val depth = depths.getOrElse(index) { 0 }
+                val inside = open[index].take(depth)
                 Column(
-                    Modifier.padding(start = (depths.getOrElse(index) { 0 } * 20).dp).then(
-                    if (dragged) Modifier.zIndex(1f).graphicsLayer { translationY = dragOffset }
-                    else Modifier.animateItem()),
+                    (if (dragged) Modifier.zIndex(1f).graphicsLayer { translationY = dragOffset }
+                    else Modifier.animateItem()).blockRails(inside).padding(start = (depth * 20).dp),
                 ) {
-                    ActionCard(
-                        action = action,
-                        inputName = inputName,
-                        names = names,
-                        appName = apps.find { it.id == action.param }?.label,
-                        active = active || dragged,
-                        dragHandle = Modifier
-                            .pointerInput(action.id, current.actions) {
-                                detectDragGestures(
-                                    onDragStart = { draggedId = action.id; dragOffset = 0f },
-                                    onDrag = { change, amount -> change.consume(); drag(amount.y) },
-                                    onDragEnd = ::drop,
-                                    onDragCancel = ::drop,
-                                )
-                            }
-                            .semantics {
-                                customActions = listOf(
-                                    CustomAccessibilityAction(moveUpLabel) { viewModel.move(action.id, index - 1); true },
-                                    CustomAccessibilityAction(moveDownLabel) { viewModel.move(action.id, index + 1); true },
-                                )
-                            },
-                        onEdit = { editingId = action.id },
-                        onRemove = { viewModel.remove(action.id) },
-                    )
-                    Box(Modifier.padding(start = 29.dp).size(width = 3.dp, height = 14.dp).background(Line))
+                    val marker = action.type == ActionType.ELSE || action.type == ActionType.END_IF || action.type == ActionType.END_REPEAT
+                    if (marker) {
+                        val block = if (action.type == ActionType.END_REPEAT) ActionType.REPEAT else ActionType.IF
+                        Box(Modifier.blockRails(listOf(block)).padding(start = 20.dp, bottom = 8.dp)) {
+                            AddHere { insertBefore = action.id; showCatalog = true }
+                        }
+                    }
+                    val handle = Modifier
+                        .pointerInput(action.id, current.actions) {
+                            detectDragGestures(
+                                onDragStart = { draggedId = action.id; dragOffset = 0f },
+                                onDrag = { change, amount -> change.consume(); drag(amount.y) },
+                                onDragEnd = ::drop,
+                                onDragCancel = ::drop,
+                            )
+                        }
+                        .semantics {
+                            customActions = listOf(
+                                CustomAccessibilityAction(moveUpLabel) { viewModel.move(action.id, index - 1); true },
+                                CustomAccessibilityAction(moveDownLabel) { viewModel.move(action.id, index + 1); true },
+                            )
+                        }
+                    when (action.type) {
+                        ActionType.ELSE -> ElseDivider()
+                        ActionType.END_IF, ActionType.END_REPEAT -> BlockEnd(action.type)
+                        ActionType.IF -> IfCard(
+                            action = action,
+                            names = names,
+                            apps = apps,
+                            active = active || dragged,
+                            dragHandle = handle,
+                            onEdit = { editingId = action.id },
+                            onRemove = { viewModel.remove(action.id) },
+                        )
+                        else -> ActionCard(
+                            action = action,
+                            inputName = inputName,
+                            names = names,
+                            appName = apps.find { it.id == action.param }?.label,
+                            active = active || dragged,
+                            dragHandle = handle,
+                            onEdit = { editingId = action.id },
+                            onRemove = { viewModel.remove(action.id) },
+                        )
+                    }
+                    // Outside any block the steps are joined by a short line; inside, the side line already does.
+                    if (open[index + 1].isEmpty()) Box(Modifier.padding(start = 29.dp).size(width = 3.dp, height = 14.dp).background(Line))
+                    else Spacer(Modifier.height(8.dp))
                 }
             }
             if (actions.isEmpty()) item { EmptyState(current.glyph, current.tint) }
             item {
                 if (actions.isEmpty()) {
                     Button(
-                        onClick = { showCatalog = true },
+                        onClick = { insertBefore = null; showCatalog = true },
                         shape = RoundedCornerShape(18.dp),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
                     ) { Text(stringResource(R.string.editor_add_action), fontSize = 16.sp, fontWeight = FontWeight.Bold) }
                 } else {
                     OutlinedButton(
-                        onClick = { showCatalog = true },
+                        onClick = { insertBefore = null; showCatalog = true },
                         shape = RoundedCornerShape(18.dp),
                         border = BorderStroke(2.dp, Outline),
                         modifier = Modifier.fillMaxWidth().height(52.dp),
@@ -260,7 +303,8 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
             Column(Modifier.verticalScroll(rememberScrollState()).padding(start = 20.dp, end = 20.dp, bottom = 24.dp)) {
                 Text(stringResource(R.string.editor_add_action_title), fontSize = 20.sp, fontWeight = FontWeight.ExtraBold)
                 Spacer(Modifier.height(8.dp))
-                CatalogRow(RecordStyle, showDescription = true) { showCatalog = false; recording = true }
+                // A recording adds its steps at the end, so it is not offered inside a block.
+                if (insertBefore == null) CatalogRow(RecordStyle, showDescription = true) { showCatalog = false; recording = true }
                 CatalogGroup.entries.forEach { group ->
                     Text(
                         stringResource(group.label).uppercase(), fontSize = 12.sp, fontWeight = FontWeight.Bold, color = Muted,
@@ -268,7 +312,7 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
                     )
                     ActionType.entries
                         .filter { it.group == group && it != ActionType.ELSE && it != ActionType.END_IF && it != ActionType.END_REPEAT }
-                        .forEach { type -> CatalogRow(type.style) { showCatalog = false; viewModel.add(type) } }
+                        .forEach { type -> CatalogRow(type.style) { showCatalog = false; viewModel.add(type, insertBefore) } }
                 }
             }
         }
@@ -296,6 +340,21 @@ fun EditorScreen(onBack: () -> Unit, viewModel: EditorViewModel = hiltViewModel(
         if (action.type == ActionType.OPEN_APP || action.type == ActionType.CLOSE_APP) {
             AppPickerDialog(apps, onDismiss = { editingId = null }) {
                 viewModel.configure(action.copy(param = it))
+                editingId = null
+            }
+        } else if (action.type == ActionType.IF) {
+            val names = current.actions.resultNames()
+            val earlier = current.actions.takeWhile { it.id != action.id }.mapNotNull { a -> names[a.id]?.let { a.id to it } }.toMap()
+            val start = current.actions.indexOf(action)
+            val middle = current.actions.blockEnd(start, orElse = true)
+            val hasElse = current.actions[middle].type == ActionType.ELSE
+            IfDialog(
+                action, earlier, names, apps,
+                hasElse = hasElse,
+                keepsElse = hasElse && current.actions[middle + 1].type != ActionType.END_IF,
+                onDismiss = { editingId = null },
+            ) { saved, orElse ->
+                viewModel.configureIf(saved, orElse)
                 editingId = null
             }
         } else {
@@ -423,7 +482,7 @@ private fun ActionCard(
                     Text(stringResource(R.string.editor_for), fontSize = 14.sp, color = Muted)
                     Pill(if (action.param.isBlank()) stringResource(R.string.editor_recipient_ask) else action.param.storedLabel)
                 }
-                if (style.paramLabel != null && !(action.type == ActionType.IF && action.option == Option.NOT_EMPTY)) {
+                if (style.paramLabel != null) {
                     val value = if (action.type == ActionType.UNLOCK) "•".repeat(action.param.length) else appName ?: action.param
                         .let { if (action.type == ActionType.TRAVEL_TIME) it.storedLabel else it }
                         .showReferences(names)
@@ -468,4 +527,110 @@ private fun TextDialog(
         confirmButton = { TextButton(onClick = { onConfirm(value); onDismiss() }) { Text(confirm) } },
         dismissButton = { TextButton(onClick = onDismiss) { Text(stringResource(R.string.cancel)) } },
     )
+}
+
+private val IfColor = Tint.PURPLE.color
+private val IfRail = Color(0xFFC9B8E6)
+private val RepeatRail = Color(0xFFB9DCCD)
+
+/** A line down the side of each block the row is inside of. */
+private fun Modifier.blockRails(blocks: List<ActionType>) = drawBehind {
+    blocks.forEachIndexed { level, type ->
+        drawRect(
+            if (type == ActionType.IF) IfRail else RepeatRail,
+            topLeft = Offset((level * 20 + 14).dp.toPx(), 0f),
+            size = Size(4.dp.toPx(), size.height),
+        )
+    }
+}
+
+@Composable
+private fun AddHere(onClick: () -> Unit) {
+    OutlinedButton(
+        onClick = onClick,
+        shape = RoundedCornerShape(14.dp),
+        border = BorderStroke(2.dp, Outline),
+        modifier = Modifier.fillMaxWidth().heightIn(min = 44.dp),
+    ) { Text(stringResource(R.string.editor_add_here), fontSize = 14.sp, fontWeight = FontWeight.Bold) }
+}
+
+@Composable
+private fun ElseDivider() {
+    Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Text(
+            stringResource(R.string.act_else), color = Color.White, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold,
+            modifier = Modifier.clip(RoundedCornerShape(10.dp)).background(IfColor).padding(horizontal = 12.dp, vertical = 5.dp),
+        )
+        Box(Modifier.weight(1f).height(2.dp).background(IfRail))
+    }
+}
+
+@Composable
+private fun BlockEnd(type: ActionType) {
+    val style = type.style
+    Row(
+        Modifier.fillMaxWidth().clip(RoundedCornerShape(14.dp)).background(style.tint.color.copy(alpha = .1f))
+            .padding(horizontal = 14.dp, vertical = 10.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Icon(style.glyph.icon, contentDescription = null, tint = style.tint.color, modifier = Modifier.size(18.dp))
+        Text(stringResource(style.title), color = style.tint.color, fontSize = 13.sp, fontWeight = FontWeight.ExtraBold)
+    }
+}
+
+/** The "if" reads as a sentence, one condition per line. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun IfCard(
+    action: Action,
+    names: Map<String, String>,
+    apps: List<InstalledApp>,
+    active: Boolean,
+    dragHandle: Modifier,
+    onEdit: () -> Unit,
+    onRemove: () -> Unit,
+) {
+    val style = action.type.style
+    Card(
+        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = Color.White),
+        elevation = CardDefaults.cardElevation(defaultElevation = 1.dp),
+        border = BorderStroke(if (active) 3.dp else 2.dp, IfColor),
+        modifier = Modifier.fillMaxWidth(),
+    ) {
+        Column(
+            Modifier.clickable(onClickLabel = stringResource(R.string.edit), onClick = onEdit)
+                .padding(start = 14.dp, end = 8.dp, top = 8.dp, bottom = 14.dp),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+                Badge(style, 34)
+                Text(stringResource(style.title), fontSize = 17.sp, fontWeight = FontWeight.ExtraBold, modifier = Modifier.weight(1f))
+                Box(dragHandle.size(48.dp), contentAlignment = Alignment.Center) {
+                    Icon(Icons.Drag, contentDescription = stringResource(R.string.editor_drag, stringResource(style.title)), tint = Muted)
+                }
+                IconButton(onClick = onRemove) {
+                    Icon(Icons.Close, contentDescription = stringResource(R.string.editor_remove, stringResource(style.title)), tint = Muted,
+                        modifier = Modifier.size(18.dp))
+                }
+            }
+            action.checks.forEachIndexed { index, condition ->
+                val words = condition.words(names, apps)
+                FlowRow(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalArrangement = Arrangement.spacedBy(6.dp),
+                    itemVerticalAlignment = Alignment.CenterVertically,
+                ) {
+                    if (index > 0) {
+                        Text(stringResource(if (action.matchAny) R.string.cond_or else R.string.cond_and), fontSize = 12.sp,
+                            fontWeight = FontWeight.ExtraBold, color = IfColor)
+                    }
+                    Pill(words.what)
+                    Text(words.verb, fontSize = 14.sp, color = Muted)
+                    words.value?.let { Pill(it) }
+                }
+            }
+        }
+    }
 }

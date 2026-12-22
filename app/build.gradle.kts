@@ -13,8 +13,8 @@ android {
         applicationId = "com.quickcut.app"
         minSdk = 26
         targetSdk = 36
-        versionCode = 7
-        versionName = "0.1.0"
+        versionCode = 8
+        versionName = "0.2.0"
     }
     // A debug build is a separate app (com.quickcut.app.debug), so installing it never replaces a release one.
     buildTypes { getByName("debug") { applicationIdSuffix = ".debug" } }

@@ -192,6 +192,12 @@ class ScreenActions(private val context: Context) {
         delay(500)
     }
 
+    /** The package of the app in front. */
+    fun frontApp(): String? = service().frontPackage()
+
+    /** Whether [text] is on screen right now, without waiting for it. */
+    fun shows(text: String): Boolean = service().find(text.trim()) != null
+
     suspend fun lockScreen() = running {
         check(android.os.Build.VERSION.SDK_INT >= 28) { str(R.string.err_lock_needs_android9) }
         check(service().performGlobalAction(AccessibilityService.GLOBAL_ACTION_LOCK_SCREEN)) { str(R.string.err_cannot_lock) }

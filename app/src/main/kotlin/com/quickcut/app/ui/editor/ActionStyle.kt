@@ -51,7 +51,7 @@ val ActionType.style: ActionStyle
         ActionType.UNLOCK -> ActionStyle(R.string.act_unlock, Glyph.TOUCH, Tint.PINK, R.string.act_unlock_desc, paramLabel = R.string.act_unlock_param)
         ActionType.LOCK_SCREEN -> ActionStyle(R.string.act_lock_screen, Glyph.TOUCH, Tint.PINK, R.string.act_lock_screen_desc)
         ActionType.PAUSE -> ActionStyle(R.string.act_pause, Glyph.CLOCK, Tint.GREEN, R.string.act_pause_desc, paramLabel = R.string.act_pause_param)
-        ActionType.IF -> ActionStyle(R.string.act_if, Glyph.BRANCH, Tint.PURPLE, R.string.act_if_desc, paramLabel = R.string.act_if_param, usesInput = true)
+        ActionType.IF -> ActionStyle(R.string.act_if, Glyph.BRANCH, Tint.PURPLE, R.string.act_if_desc)
         ActionType.ELSE -> ActionStyle(R.string.act_else, Glyph.BRANCH, Tint.PURPLE, 0)
         ActionType.END_IF -> ActionStyle(R.string.act_end_if, Glyph.BRANCH, Tint.PURPLE, 0)
         ActionType.REPEAT -> ActionStyle(R.string.act_repeat, Glyph.REPEAT, Tint.GREEN, R.string.act_repeat_desc, paramLabel = R.string.act_repeat_param)

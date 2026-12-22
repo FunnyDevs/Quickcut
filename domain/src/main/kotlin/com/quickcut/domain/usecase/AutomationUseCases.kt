@@ -45,6 +45,8 @@ class ManageAutomations @Inject constructor(
     }
 }
 
+private val blockMarkers = setOf(ActionType.IF, ActionType.ELSE, ActionType.END_IF, ActionType.REPEAT, ActionType.END_REPEAT)
+
 /** An event happened while the app may not be on screen. */
 class TriggerAutomation @Inject constructor(
     private val automations: AutomationRepository,
@@ -56,7 +58,8 @@ class TriggerAutomation @Inject constructor(
         val automation = automations.automations.first().find { it.id == automationId && it.enabled } ?: return
         val shortcut = shortcuts.shortcuts.first().find { it.id == automation.shortcutId } ?: return
         // Asking would need the phone unlocked: a shortcut that begins by unlocking it is the user's way around that.
-        val unlocksFirst = shortcut.actions.firstOrNull()?.type == ActionType.UNLOCK
+        // An "if" or "repeat" around the unlock ("if locked, unlock") does not change that.
+        val unlocksFirst = shortcut.actions.firstOrNull { it.type !in blockMarkers }?.type == ActionType.UNLOCK
         if (!unlocksFirst && shortcut.actions.any { it.type.needsForeground }) {
             notifier.askToRun(automation, shortcut)
             return

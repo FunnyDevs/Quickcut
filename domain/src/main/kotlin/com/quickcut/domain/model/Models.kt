@@ -93,6 +93,10 @@ data class Action(
     val param: String = type.defaultParam,
     val option: Option? = type.options.firstOrNull(),
     val source: String? = null,
+    /** For "if" only; read them through [checks]. */
+    val conditions: List<Condition> = emptyList(),
+    /** For "if" only: one true condition is enough, instead of all of them. */
+    val matchAny: Boolean = false,
 )
 
 enum class Glyph {

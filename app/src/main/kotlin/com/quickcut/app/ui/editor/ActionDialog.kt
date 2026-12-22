@@ -76,7 +76,7 @@ private fun ActionDialogContent(
     // Places and contacts are picked, not typed: they are kept as they are stored.
     var picked by rememberSaveable { mutableStateOf(action.param) }
     val picks = action.type == ActionType.TRAVEL_TIME || action.type == ActionType.SEND_MESSAGE
-    val hasText = !picks && style.paramLabel != null && !(action.type == ActionType.IF && option == Option.NOT_EMPTY)
+    val hasText = !picks && style.paramLabel != null
 
     AlertDialog(
         onDismissRequest = onDismiss,
@@ -85,7 +85,7 @@ private fun ActionDialogContent(
             Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(8.dp)) {
                 if (action.type.actsOnScreen) ScreenAccessHint()
                 if (style.usesInput && earlier.isNotEmpty()) {
-                    Text(stringResource(if (action.type == ActionType.IF) R.string.dlg_check else R.string.dlg_use_result), fontWeight = FontWeight.Bold)
+                    Text(stringResource(R.string.dlg_use_result), fontWeight = FontWeight.Bold)
                     Choice(stringResource(R.string.dlg_previous), source == null) { source = null }
                     earlier.forEach { (id, name) -> Choice(name, source == id) { source = id } }
                 }

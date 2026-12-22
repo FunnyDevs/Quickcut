@@ -2,6 +2,9 @@ package com.quickcut.domain.usecase
 
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.ActionType
+import com.quickcut.domain.model.Condition
+import com.quickcut.domain.model.ConditionKind
+import com.quickcut.domain.model.blockEnd
 import com.quickcut.domain.model.Glyph
 import com.quickcut.domain.model.Shortcut
 import com.quickcut.domain.model.Template
@@ -49,14 +52,42 @@ class EditShortcut @Inject constructor(
         change(id) { it.copy(glyph = glyph, tint = tint) }
 
     /** Adding a block also adds the markers that close it. */
-    /** [seed] gives the text a new action starts with, which may depend on the user's language. */
-    suspend fun addAction(id: String, type: ActionType, seed: (ActionType) -> String = { it.defaultParam }) = change(id) { s ->
+    /**
+     * [seed] gives the text a new action starts with, which may depend on the user's language. The new actions go
+     * before the action [before] (the "else" or the end of a block, to add inside it), or at the end.
+     */
+    suspend fun addAction(
+        id: String,
+        type: ActionType,
+        before: String? = null,
+        seed: (ActionType) -> String = { it.defaultParam },
+    ) = change(id) { s ->
         val types = when (type) {
             ActionType.IF -> listOf(ActionType.IF, ActionType.ELSE, ActionType.END_IF)
             ActionType.REPEAT -> listOf(ActionType.REPEAT, ActionType.END_REPEAT)
             else -> listOf(type)
         }
-        s.copy(actions = s.actions + types.map { Action(newId(), it, seed(it)) })
+        val added = types.map {
+            val action = Action(newId(), it, seed(it))
+            if (it == ActionType.IF) action.copy(conditions = listOf(Condition(ConditionKind.SCREEN_LOCKED))) else action
+        }
+        val index = s.actions.indexOfFirst { it.id == before }.takeIf { it >= 0 } ?: s.actions.size
+        s.copy(actions = s.actions.take(index) + added + s.actions.drop(index))
+    }
+
+    /**
+     * Saves an "if" and adds or removes its "else". An "else" with actions in it stays: removing it would make them
+     * part of the other branch.
+     */
+    suspend fun configureIf(id: String, action: Action, orElse: Boolean) = change(id) { s ->
+        val actions = s.actions.map { if (it.id == action.id) action else it }.toMutableList()
+        val start = actions.indexOfFirst { it.id == action.id }
+        if (start < 0) return@change s
+        val middle = actions.blockEnd(start, orElse = true)
+        val hasElse = actions[middle].type == ActionType.ELSE
+        if (orElse && !hasElse) actions.add(middle, Action(newId(), ActionType.ELSE))
+        else if (!orElse && hasElse && actions[middle + 1].type == ActionType.END_IF) actions.removeAt(middle)
+        s.copy(actions = actions)
     }
 
     suspend fun removeAction(id: String, actionId: String) =

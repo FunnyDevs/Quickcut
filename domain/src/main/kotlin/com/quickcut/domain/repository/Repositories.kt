@@ -2,6 +2,7 @@ package com.quickcut.domain.repository
 
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.Automation
+import com.quickcut.domain.model.Condition
 import com.quickcut.domain.model.InstalledApp
 import com.quickcut.domain.model.Message
 import com.quickcut.domain.model.Place
@@ -43,6 +44,9 @@ interface InputProvider {
 interface ActionExecutor {
     /** Runs one action on the previous result and returns the value for the next one. */
     suspend fun execute(action: Action, input: String): String
+
+    /** Whether the phone is in the state [condition] names, before any "not". Never asked about results or the clock. */
+    suspend fun holds(condition: Condition): Boolean = error("This executor cannot read the phone")
 }
 
 interface AutomationScheduler {

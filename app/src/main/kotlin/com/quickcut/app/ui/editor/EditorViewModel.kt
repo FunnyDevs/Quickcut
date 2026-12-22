@@ -88,7 +88,8 @@ class EditorViewModel @Inject constructor(
     /** False if the accessibility service is not on. */
     fun startRecording(): Boolean = recorder.start(id)
 
-    fun add(type: ActionType) = change { edit.addAction(id, type) { it.seed(context) } }
+    fun add(type: ActionType, before: String? = null) = change { edit.addAction(id, type, before) { it.seed(context) } }
+    fun configureIf(action: Action, orElse: Boolean) = change { edit.configureIf(id, action, orElse) }
     fun remove(actionId: String) = change { edit.removeAction(id, actionId) }
     fun move(actionId: String, toIndex: Int) = change { edit.moveAction(id, actionId, toIndex) }
     fun configure(action: Action) = change { edit.configure(id, action) }

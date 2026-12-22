@@ -1,5 +1,8 @@
 package com.quickcut.domain
 
+import com.quickcut.domain.model.inTimeRange
+import com.quickcut.domain.model.ConditionKind
+import com.quickcut.domain.model.Condition
 import com.quickcut.domain.model.Action
 import com.quickcut.domain.model.DeviceEvent
 import com.quickcut.domain.model.ExtraKind
@@ -480,5 +483,75 @@ class UseCasesTest {
         assertTrue(trigger.matches(DeviceEvent.BatteryLevel(25, 18)))
         assertFalse(trigger.matches(DeviceEvent.BatteryLevel(20, 19)))
         assertFalse(trigger.matches(DeviceEvent.BatteryLevel(19, 21)))
+    }
+
+    private suspend fun ran(matchAny: Boolean, vararg conditions: Condition): List<String> {
+        val phone = object : ActionExecutor {
+            val done = mutableListOf<String>()
+            override suspend fun execute(action: Action, input: String) = input.also { done += action.id }
+            override suspend fun holds(condition: Condition) = condition.kind == ConditionKind.SCREEN_LOCKED
+        }
+        RunShortcut(phone, answers(null))(
+            Shortcut("s", "s", Glyph.BOLT, Tint.BLUE, listOf(
+                Action("if", ActionType.IF, conditions = conditions.toList(), matchAny = matchAny),
+                Action("then", ActionType.TEXT),
+                Action("else", ActionType.ELSE),
+                Action("other", ActionType.TEXT),
+                Action("end", ActionType.END_IF),
+            )),
+        ).toList()
+        return phone.done
+    }
+
+    @Test
+    fun `conditions on the phone combine with all, any and not`() = runTest {
+        val locked = Condition(ConditionKind.SCREEN_LOCKED)
+        val charging = Condition(ConditionKind.CHARGING)
+        assertEquals(listOf("then"), ran(false, locked))
+        assertEquals(listOf("other"), ran(false, locked, charging))
+        assertEquals(listOf("then"), ran(true, charging, locked))
+        assertEquals(listOf("then"), ran(false, locked, charging.copy(negated = true)))
+    }
+
+    @Test
+    fun `a time range may go past midnight`() {
+        fun at(hour: Int) = inTimeRange("22:00-07:00", java.time.LocalTime.of(hour, 0))
+        assertEquals(true, at(23))
+        assertEquals(true, at(3))
+        assertEquals(false, at(12))
+        assertEquals(null, inTimeRange("sempre", java.time.LocalTime.NOON))
+    }
+
+    @Test
+    fun `an else with actions in it is not removed`() = runTest {
+        val repository = FakeRepository()
+        val edit = EditShortcut(repository, ManageAutomations(FakeAutomations(), object : AutomationScheduler {
+            override fun sync(automations: List<Automation>) = Unit
+        }))
+        val id = CreateShortcut(repository)()
+        suspend fun actions() = repository.shortcuts.first().first { it.id == id }.actions
+        edit.addAction(id, ActionType.IF)
+        edit.configureIf(id, actions().first(), orElse = false)
+        assertEquals(listOf(ActionType.IF, ActionType.END_IF), actions().map { it.type })
+        edit.configureIf(id, actions().first(), orElse = true)
+        edit.addAction(id, ActionType.TEXT, before = actions().last().id)
+        edit.configureIf(id, actions().first(), orElse = false)
+        assertEquals(listOf(ActionType.IF, ActionType.ELSE, ActionType.TEXT, ActionType.END_IF), actions().map { it.type })
+    }
+
+    @Test
+    fun `an unlock inside an if still counts as unlocking first`() = runTest {
+        val id = CreateShortcut(repository)()
+        repository.update { list ->
+            list.map {
+                it.copy(actions = listOf(
+                    Action("if", ActionType.IF, "", Option.EQUALS),
+                    Action("unlock", ActionType.UNLOCK),
+                    Action("end", ActionType.END_IF),
+                    Action("tap", ActionType.TAP),
+                ))
+            }
+        }
+        assertEquals(listOf("run", "run"), trigger(repository.shortcuts.first().first { it.id == id }))
     }
 }
